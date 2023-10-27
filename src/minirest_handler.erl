@@ -144,27 +144,29 @@ apply_callback(Request, Params, Handler) ->
         {?RESPONSE_CODE_INTERNAL_SERVER_ERROR, 'INTERNAL_ERROR', Message}
     end.
 
+log_unknown_error_code(Code, Codes) ->
+    %% fix the handler!
+    ?LOG(error, #{msg => unsupported_error_code,
+                  code => Code,
+                  supported => Codes
+                 }).
+
 %% response error
 reply({ErrorStatus, #{code := Code, message := Message}}, Req, Handler)
   when (ErrorStatus < 200 orelse 300 =< ErrorStatus)
   andalso is_atom(Code) ->
     reply({ErrorStatus, Code, Message}, Req, Handler);
 reply({ErrorStatus, Code, Message}, Req, Handler = #handler{error_codes = Codes})
-  when (ErrorStatus < 200 orelse 300 =< ErrorStatus)
-  andalso is_atom(Code) ->
+  when (ErrorStatus < 200 orelse 300 =< ErrorStatus) andalso is_atom(Code) ->
     case maybe_ignore_code_check(ErrorStatus, Code) orelse lists:member(Code, Codes) of
         true ->
-            ErrorMessageStruct = {message, #{code => Code, message => Message}},
-            {ok, Headers, Body} = minirest_body:encode(ErrorMessageStruct),
-            reply({ErrorStatus, Headers, Body}, Req, Handler);
+            ok;
         false ->
-            NewMessage =
-                list_to_binary(
-                    io_lib:format(
-                        "not support code ~p, message ~p, schema def ~p", [Code, Message, Codes])),
-            reply({500, NewMessage}, Req, Handler)
-    end;
-
+            log_unknown_error_code(Code, Codes)
+    end,
+    ErrorMessageStruct = {message, #{code => Code, message => Message}},
+    {ok, Headers, Body} = minirest_body:encode(ErrorMessageStruct),
+    reply({ErrorStatus, Headers, Body}, Req, Handler);
 %% response simple
 reply(StatusCode, Req, _Handler) when is_integer(StatusCode) ->
     {StatusCode, cowboy_req:reply(StatusCode, Req)};
